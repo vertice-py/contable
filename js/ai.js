@@ -127,7 +127,7 @@ async function llamarFirebaseAI(cfg, sistema, mensajes, { json }) {
   await asegurarAppCheck(FIREBASE_SDK_IA, modIA.app, recaptchaEnterpriseKey, { local: esHostLocal() });
   if (!modIA.ai) modIA.ai = modIA.aiMod.getAI(modIA.app, { backend: new modIA.aiMod.GoogleAIBackend() });
   const modelo = modIA.aiMod.getGenerativeModel(modIA.ai, {
-    model: cfg.modelo || "gemini-2.5-flash",
+    model: !cfg.modelo || /^gemini-[12][.-]/.test(cfg.modelo) ? "gemini-3.5-flash" : cfg.modelo, // 1.x/2.x retirados para proyectos nuevos
     ...(sistema ? { systemInstruction: sistema } : {}),
     generationConfig: { temperature: Number(cfg.temperatura) || 0, maxOutputTokens: Number(cfg.maxTokens) || 4096, ...(json ? { responseMimeType: "application/json" } : {}) },
   });
@@ -141,9 +141,10 @@ async function llamarFirebaseAI(cfg, sistema, mensajes, { json }) {
     if (!texto) throw new Error("La IA no devolvió contenido.");
     return texto;
   } catch (e) {
-    const msg = String(e?.message || e);
+    const msg = String(e?.message || e).replace(/https?:\/\/\S+/g, "");
     if (esErrorAppCheck(e)) throw new Error(e?.codigo === "app-check" ? msg : "Firebase rechazó el control App Check de este sitio: recargá la página; si sigue, revisá App Check en la consola de Firebase.");
-    if (/api-not-enabled|not been used|firebasevertexai|PERMISSION_DENIED|403/i.test(msg)) {
+    if (/no longer available|is not found|not supported for generateContent|\[404/i.test(msg)) throw new Error("El modelo de Gemini elegido ya no está disponible: elegí gemini-3.5-flash en Configuración → Inteligencia artificial.");
+    if (/api-not-enabled|not been used|SERVICE_DISABLED|PERMISSION_DENIED|\[403/i.test(msg)) {
       throw new Error("Firebase AI Logic no está habilitado en este proyecto. Consola de Firebase → AI Logic → Comenzar → Gemini Developer API.");
     }
     if (/quota|429|RESOURCE_EXHAUSTED/i.test(msg)) throw new Error("Se alcanzó el límite gratuito de Gemini por hoy. Probá más tarde.");
