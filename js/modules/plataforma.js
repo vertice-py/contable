@@ -161,7 +161,7 @@ export default {
           columnas: [
             { titulo: "Nombre", campo: "nombre", formato: (v) => `<strong>${esc(v)}</strong>` },
             { titulo: "Tipo", campo: "tipo", formato: (v) => esc(nombreTipo(v)) },
-            { titulo: "Eventos / detalle", valor: (f) => (f.tipo === "maps" ? "Clave de navegador cargada" : f.tipo === "gemini" ? `Modelo ${f.modelo || "gemini-2.5-flash"}` : (f.eventos || []).join(", ")) },
+            { titulo: "Eventos / detalle", valor: (f) => (f.tipo === "maps" ? "Clave de navegador cargada" : f.tipo === "gemini" ? `Modelo ${f.modelo || "gemini-3.5-flash"}` : (f.eventos || []).join(", ")) },
             { titulo: "Estado", valor: (f) => (f.activa === false ? "Inactiva" : "Activa"), formato: (v) => insignia(v, v === "Activa" ? "ok" : "neutro") },
           ],
           filas: lista,
@@ -176,7 +176,7 @@ export default {
           try {
             if (f.tipo === "gemini") {
               const { preguntarIA } = await import("../ai.js");
-              const r = await preguntarIA({ proveedor: "firebase", modelo: f.modelo || "gemini-2.5-flash", temperatura: 0, maxTokens: 64 }, [{ rol: "usuario", texto: "Respondé sólo: OK" }]);
+              const r = await preguntarIA({ proveedor: "firebase", modelo: f.modelo || "gemini-3.5-flash", temperatura: 0, maxTokens: 64 }, [{ rol: "usuario", texto: "Respondé sólo: OK" }]);
               return toast(`Gemini respondió: ${r.slice(0, 80)}`, "ok", 6000);
             }
             if (f.tipo === "maps") {
@@ -479,7 +479,7 @@ function dialogoIntegracion(ctx, fila, alGuardar) {
         <div class="span-full alerta alerta-info">${icon("shield")}<span>Esta clave queda visible en el navegador (así funciona Google Maps). <strong>Restringila</strong> en Google Cloud → Credenciales: <em>Restricción de aplicaciones</em> = sitios web <code>https://vertice-py.github.io/*</code>, y <em>Restricción de API</em> = sólo «Maps JavaScript API» y «Geocoding API». Así nadie puede usarla desde otro sitio.</span></div></div>`;
     } else if (tipo === "gemini") {
       z.innerHTML = `<div class="form-grid">
-        <div class="campo"><label>Modelo</label><select name="modelo">${opciones(IA_PROVEEDORES.firebase.modelos.map((m) => ({ value: m, label: m })), f.modelo || "gemini-2.5-flash")}</select></div>
+        <div class="campo"><label>Modelo</label><select name="modelo">${opciones(IA_PROVEEDORES.firebase.modelos.map((m) => ({ value: m, label: m })), f.modelo || "gemini-3.5-flash")}</select></div>
         <div class="span-full alerta alerta-info">${icon("sparkles")}<span>Gemini vía Firebase AI Logic: no se guarda ninguna clave en el sistema. Para usarlo en el asistente y la lectura de comprobantes elegí «Gemini vía Firebase» en Configuración → Inteligencia artificial. Requiere habilitar una vez <em>AI Logic → Gemini Developer API</em> en la consola de Firebase.</span></div></div>`;
     } else {
       z.innerHTML = `<div class="form-grid">
