@@ -1,8 +1,8 @@
-# Contable PY · PROYECT01
+# Vértice Contable
 
 Sistema web contable y tributario **multi-empresa para Paraguay**, reemplazo moderno del sistema Visual FoxPro anterior (tablas `factura`, `cn_movimiento`, `asientos`, `cuentas`, `personas`, `timbrado`, `bienes`, `revaluo`, etc.). Se publica en **GitHub Pages** y guarda los datos en **Firebase (Firestore)**, sin compilar nada: HTML, CSS y JavaScript con módulos nativos.
 
-**URL de publicación:** `https://jorgedavidmcoronel.github.io/PROYECT01/`
+**URL de publicación:** `https://vertice-py.github.io/contable/`
 **Proyecto Firebase:** `proyect01-e3f88`
 
 ## Módulos
@@ -28,7 +28,7 @@ Sistema web contable y tributario **multi-empresa para Paraguay**, reemplazo mod
 
 ### 1. Firebase: Authentication y Firestore
 1. Entrá a la [consola de Firebase](https://console.firebase.google.com/project/proyect01-e3f88/overview) → **Authentication** → *Comenzar* → **Sign-in method** → habilitá **Google**.
-2. En **Authentication → Settings → Authorized domains** agregá `jorgedavidmcoronel.github.io` (y `localhost` para probar en tu PC).
+2. En **Authentication → Settings → Authorized domains** agregá `vertice-py.github.io` (y `localhost` para probar en tu PC).
 3. **Firestore Database** → *Crear base de datos* → modo producción → región `southamerica-east1` (São Paulo) o la que prefieras.
 4. En **Firestore → Reglas** pegá el contenido de [`firestore.rules`](firestore.rules), **reemplazando `TU_CORREO@gmail.com` por tu correo de Google**, y publicá.
 
@@ -40,12 +40,12 @@ Sistema web contable y tributario **multi-empresa para Paraguay**, reemplazo mod
 > La `apiKey` web de Firebase no es secreta: identifica al proyecto. La seguridad la dan las **reglas de Firestore** y la lista de correos autorizados.
 
 ### 3. Publicar en GitHub Pages
-1. Subí el contenido de esta carpeta a la raíz del repositorio `Jorgedavidmcoronel/PROYECT01` (rama `main`).
+1. Subí el contenido de esta carpeta a la raíz del repositorio `vertice-py/contable` (rama `main`).
 2. En GitHub → **Settings → Pages** → *Build and deployment* → **Deploy from a branch** → `main` / `/ (root)` → Save.
-3. En uno o dos minutos la app queda en `https://jorgedavidmcoronel.github.io/PROYECT01/`. Ingresá con Google con el correo que pusiste en las reglas y, desde **Configuración → Acceso**, agregá a los demás usuarios.
+3. En uno o dos minutos la app queda en `https://vertice-py.github.io/contable/`. Ingresá con Google con el correo que pusiste en las reglas y, desde **Configuración → Acceso**, agregá a los demás usuarios.
 
 ```powershell
-git clone https://github.com/Jorgedavidmcoronel/PROYECT01.git
+git clone https://github.com/vertice-py/contable.git
 ```
 
 Copiá los archivos dentro de la carpeta clonada y luego:
@@ -135,7 +135,7 @@ Cada registro guarda `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, y la co
 ## Estructura de archivos
 
 ```
-PROYECT01/
+contable/
 ├── index.html
 ├── css/styles.css
 ├── js/
