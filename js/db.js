@@ -7,8 +7,9 @@ let adaptador = null;
 let usuario = null;
 let auditar = () => false;
 let permiso = () => true;
+let observador = null;
 // Colecciones donde "eliminar" es lógico (va a la papelera). El resto (config, imágenes de sistema) se borra directo.
-const SIN_PAPELERA = /^(config|usuarios|accesos|imagenes)(\/|$)|\/auditoria$/;
+const SIN_PAPELERA = /^(config|usuarios|accesos|imagenes|imagenesMini|integraciones|integracionesLog)(\/|$)|\/auditoria$/;
 const cache = new Map();
 
 function separarRutaDoc(rutaDoc) {
@@ -147,6 +148,16 @@ function marcaModificacion() {
   return { updatedAt: new Date().toISOString(), updatedBy: usuario?.email || "" };
 }
 
+// Avisa a las integraciones (webhooks, etc.) de cada alta, cambio o baja. Nunca bloquea la operación.
+function avisar(ruta, id, operacion, doc) {
+  if (!observador || /\/(auditoria)$|^integraciones/.test(ruta)) return;
+  try {
+    observador({ ruta, id, operacion, doc: doc || null });
+  } catch {
+    /* sin efecto */
+  }
+}
+
 async function registrarAuditoria(ruta, id, operacion, resumen) {
   const m = ruta.match(/^empresas\/([^/]+)\/([^/]+)$/);
   if (!m || m[2] === "auditoria" || !auditar(m[1])) return;
@@ -200,6 +211,11 @@ export const db = {
     permiso = fn;
   },
 
+  // fn({ ruta, id, operacion, doc }) después de cada alta, modificación o baja.
+  setObservador(fn) {
+    observador = fn;
+  },
+
   limpiarCache() {
     cache.clear();
   },
@@ -235,6 +251,7 @@ export const db = {
         await adaptador.actualizar(ruta, id, { ...doc, ...marcaModificacion() });
         invalidar(ruta);
         await registrarAuditoria(ruta, id, "modificación", resumenDoc(doc));
+        avisar(ruta, id, "modificacion", { ...existente, ...doc });
         return id;
       }
     }
@@ -242,6 +259,7 @@ export const db = {
     finalId = await adaptador.crear(ruta, { ...doc, ...marcaAlta() }, id || undefined);
     invalidar(ruta);
     await registrarAuditoria(ruta, finalId, "alta", resumenDoc(doc));
+    avisar(ruta, finalId, "alta", doc);
     return finalId;
   },
 
@@ -253,6 +271,7 @@ export const db = {
     await adaptador.actualizar(ruta, id, { eliminado: true, eliminadoEn: ahora, eliminadoPor: usuario?.email || "", motivoEliminacion: motivo || "", resumenEliminado: resumen || "", ...marcaModificacion() });
     invalidar(ruta);
     await registrarAuditoria(ruta, id, "baja", `${resumen}${motivo ? ` · motivo: ${motivo}` : ""}`);
+    avisar(ruta, id, "baja", { resumen, motivo });
   },
 
   async restaurar(ruta, id, resumen = "") {

@@ -1,4 +1,7 @@
 import { IA_DEFECTO, IA_PROVEEDORES, IA_TAREAS } from "./config.js";
+import { obtenerConfigFirebase, FIREBASE_SDK_IA } from "./firebase-config.js";
+import { recaptchaEnterpriseKey, esHostLocal } from "./entorno.js";
+import { asegurarAppCheck, esErrorAppCheck } from "./appcheck.js";
 
 const CLAVE_LOCAL = "p01:ia";
 
@@ -61,6 +64,7 @@ export async function cargarIATarea(db, usuario, tarea) {
 export function iaConfigurada(perfil) {
   if (!perfil?.modelo) return false;
   const prov = IA_PROVEEDORES[perfil.proveedor];
+  if (prov?.api === "firebase") return Boolean(obtenerConfigFirebase());
   return Boolean(perfil.apiKey || (prov?.sinClave && (perfil.endpoint || prov.endpoint)));
 }
 
@@ -106,6 +110,45 @@ async function llamarGemini(cfg, sistema, mensajes, { json }) {
   const texto = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
   if (!texto) throw new Error(`La IA no devolvió contenido (${data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || "sin detalle"}).`);
   return texto;
+}
+
+// Gemini vía Firebase AI Logic: la clave de Gemini la guarda Firebase, no el navegador. Se usa una
+// instancia aparte de Firebase (SDK más nuevo) sólo para esto.
+let modIA = null;
+async function llamarFirebaseAI(cfg, sistema, mensajes, { json }) {
+  const fbCfg = obtenerConfigFirebase();
+  if (!fbCfg) throw new Error("Gemini vía Firebase necesita el sitio conectado a Firebase (no funciona en modo local).");
+  if (!modIA) {
+    const [appMod, aiMod] = await Promise.all([import(`${FIREBASE_SDK_IA}/firebase-app.js`), import(`${FIREBASE_SDK_IA}/firebase-ai.js`)]);
+    const app = appMod.getApps().find((a) => a.name === "ia-logic") || appMod.initializeApp(fbCfg, "ia-logic");
+    modIA = { app, ai: null, aiMod };
+  }
+  // App Check (exigido por AI Logic) en la misma instancia y versión del SDK que llama a Gemini.
+  await asegurarAppCheck(FIREBASE_SDK_IA, modIA.app, recaptchaEnterpriseKey, { local: esHostLocal() });
+  if (!modIA.ai) modIA.ai = modIA.aiMod.getAI(modIA.app, { backend: new modIA.aiMod.GoogleAIBackend() });
+  const modelo = modIA.aiMod.getGenerativeModel(modIA.ai, {
+    model: cfg.modelo || "gemini-2.5-flash",
+    ...(sistema ? { systemInstruction: sistema } : {}),
+    generationConfig: { temperature: Number(cfg.temperatura) || 0, maxOutputTokens: Number(cfg.maxTokens) || 4096, ...(json ? { responseMimeType: "application/json" } : {}) },
+  });
+  const contents = mensajes.map((m) => ({
+    role: m.rol === "asistente" ? "model" : "user",
+    parts: [...(m.archivos || []).map((a) => ({ inlineData: { mimeType: a.mime, data: a.base64 } })), { text: m.texto }],
+  }));
+  try {
+    const r = await modelo.generateContent({ contents });
+    const texto = r.response.text();
+    if (!texto) throw new Error("La IA no devolvió contenido.");
+    return texto;
+  } catch (e) {
+    const msg = String(e?.message || e);
+    if (esErrorAppCheck(e)) throw new Error(e?.codigo === "app-check" ? msg : "Firebase rechazó el control App Check de este sitio: recargá la página; si sigue, revisá App Check en la consola de Firebase.");
+    if (/api-not-enabled|not been used|firebasevertexai|PERMISSION_DENIED|403/i.test(msg)) {
+      throw new Error("Firebase AI Logic no está habilitado en este proyecto. Consola de Firebase → AI Logic → Comenzar → Gemini Developer API.");
+    }
+    if (/quota|429|RESOURCE_EXHAUSTED/i.test(msg)) throw new Error("Se alcanzó el límite gratuito de Gemini por hoy. Probá más tarde.");
+    throw new Error(`Gemini vía Firebase: ${msg}`);
+  }
 }
 
 async function llamarOpenAI(cfg, sistema, mensajes, { json }) {
@@ -171,6 +214,7 @@ export async function preguntarIA(cfg, mensajes, { sistema, json = false } = {})
   if (!iaConfigurada(cfg)) throw new Error("Configurá una conexión de IA en Configuración → Inteligencia artificial.");
   const instr = [cfg.instrucciones, sistema].filter(Boolean).join("\n\n");
   switch (apiDe(cfg)) {
+    case "firebase": return llamarFirebaseAI(cfg, instr, mensajes, { json });
     case "gemini": return llamarGemini(cfg, instr, mensajes, { json });
     case "anthropic": return llamarAnthropic(cfg, instr, mensajes, { json });
     default: return llamarOpenAI(cfg, instr, mensajes, { json });
@@ -190,6 +234,7 @@ export async function listarModelos(cfg) {
 async function listarModelosCrudo(cfg) {
   const api = apiDe(cfg);
   const base = endpointDe(cfg);
+  if (api === "firebase") return IA_PROVEEDORES.firebase.modelos.map((m) => ({ id: m, nombre: m }));
   if (api === "gemini") {
     const resp = await fetch(`${base}/models?pageSize=200`, { headers: { "x-goog-api-key": cfg.apiKey } });
     if (!resp.ok) throw new Error(await leerError(resp));

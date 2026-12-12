@@ -1,5 +1,7 @@
 import { APP, CONFIG_GENERAL_DEFECTO, PARAMETROS_DEFECTO, APARIENCIA_DEFECTO, ROLES_DEFECTO, PERMISOS } from "./config.js";
-import { obtenerConfigFirebase, guardarConfigFirebase, iniciarFirebase } from "./firebase-config.js";
+import { obtenerConfigFirebase, iniciarFirebase, limpiarOverrides } from "./firebase-config.js";
+import { ENTORNO, ES_SANDBOX, esHostLocal, NOMBRE_ENTORNO } from "./entorno.js";
+import { iniciarControlSesion, detenerControlSesion, olvidarSesion, MOTIVOS_CIERRE } from "./sesion.js";
 import { crearAuth, traducirError } from "./auth.js";
 import { db } from "./db.js";
 import { icon, toast, estadoVacio, cargando, confirmar } from "./ui.js";
@@ -27,6 +29,7 @@ const RUTAS = {
   responsables: { titulo: "Responsables y firmas", icono: "pen", modulo: () => import("./modules/responsables.js"), empresa: false },
   papelera: { titulo: "Papelera", icono: "trash", modulo: () => import("./modules/papelera.js"), empresa: false, permiso: ["eliminar", "restaurar", "purgar"] },
   configuracion: { titulo: "Configuración", icono: "settings", modulo: () => import("./modules/configuracion.js"), empresa: false },
+  plataforma: { titulo: "Plataforma", icono: "layers", modulo: () => import("./modules/plataforma.js"), empresa: false, soloAdmin: true },
 };
 
 const MENU = [
@@ -35,7 +38,7 @@ const MENU = [
   { grupo: "Contabilidad", rutas: ["cuentas", "asientos", "activos"] },
   { grupo: "Registros", rutas: ["personas", "timbrados"] },
   { grupo: "Análisis", rutas: ["reportes", "control", "asistente"] },
-  { grupo: "Sistema", rutas: ["empresas", "responsables", "configuracion", "papelera"] },
+  { grupo: "Sistema", rutas: ["empresas", "responsables", "configuracion", "plataforma", "papelera"] },
 ];
 
 const estado = {
@@ -77,7 +80,7 @@ function aplicarApariencia(a) {
   html.dataset.tema = oscuro ? "oscuro" : "claro";
   html.dataset.densidad = a.densidad || "normal";
   html.style.setProperty("--acento", a.acento || APARIENCIA_DEFECTO.acento);
-  document.title = a.nombreApp || APP.nombre;
+  document.title = `${ES_SANDBOX ? "[SB] " : ""}${a.nombreApp || APP.nombre}`;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", oscuro ? "#0f1117" : "#f6f7fb");
 }
 
@@ -145,14 +148,40 @@ const ctx = {
   setPeriodo(p) {
     cambiarPeriodo(p);
   },
+  // Cambiar entre modo local y Firebase sólo se permite en la PC de desarrollo (localhost).
   cambiarModo(modo) {
+    if (!esHostLocal()) return;
     localStorage.setItem(CLAVE_MODO, modo);
     location.reload();
   },
   async salir() {
-    await estado.auth?.salir();
+    await cerrarSesionSegura("manual");
   },
 };
+
+// Cierra la sesión y borra los datos guardados en este navegador (caché en memoria y la copia local
+// de Firestore en IndexedDB), para que nadie pueda verlos después en la misma PC.
+async function cerrarSesionSegura(motivo = "manual") {
+  detenerControlSesion();
+  olvidarSesion();
+  db.limpiarCache();
+  sessionStorage.clear();
+  if (motivo !== "manual") sessionStorage.setItem("p01:motivoCierre", motivo);
+  try {
+    await estado.auth?.salir();
+  } catch {
+    /* sin conexión: igual se limpia lo local */
+  }
+  if (estado.fb?.fsMod && estado.fb.firestore) {
+    try {
+      await estado.fb.fsMod.terminate(estado.fb.firestore);
+      await estado.fb.fsMod.clearIndexedDbPersistence(estado.fb.firestore);
+    } catch {
+      /* otra pestaña todavía la usa: se borra cuando cierre */
+    }
+  }
+  location.reload();
+}
 
 function pantallaCentrada(html) {
   raiz.innerHTML = `<div class="pantalla-centro"><div class="panel-acceso">${html}</div></div>`;
@@ -162,32 +191,29 @@ function marcaHtml() {
   return `<div class="logo-grande">${icon("layers")}</div><h1 class="acceso-titulo">${esc(estado.apariencia.nombreApp || APP.nombre)}</h1>`;
 }
 
+// Pantalla de elección de modo: SOLO en la PC de desarrollo (localhost). En el sitio publicado la
+// configuración de Firebase viene fija en js/firebase-config.js y no se puede cambiar desde el navegador.
 function pantallaSetup(error = "") {
+  const hayFirebase = Boolean(obtenerConfigFirebase());
   pantallaCentrada(`
     ${marcaHtml()}
-    <p class="acceso-texto">Sistema contable y tributario multi-empresa para Paraguay (RG 90).</p>
+    <p class="acceso-texto">Entorno de desarrollo (${esc(location.host)}). Elegí con qué datos trabajar.</p>
     ${error ? `<div class="alerta alerta-error">${icon("alert")}<span>${esc(error)}</span></div>` : ""}
     <div class="setup-opciones">
       <div class="setup-op">
-        <h3>${icon("database")} Conectar con Firebase</h3>
-        <p>Pegá el objeto <code>firebaseConfig</code> de tu proyecto (Consola Firebase → Configuración del proyecto → Tus apps → Web). También podés dejarlo fijo en <code>js/firebase-config.js</code>.</p>
-        <textarea id="cfg-fb" rows="8" placeholder='{ "apiKey": "...", "authDomain": "proyect01-e3f88.firebaseapp.com", "projectId": "proyect01-e3f88", "appId": "..." }'></textarea>
-        <button class="btn btn-primario btn-bloque" id="btn-fb">${icon("check")}<span>Guardar y conectar</span></button>
+        <h3>${icon("database")} Firebase · ${esc(NOMBRE_ENTORNO[ENTORNO])}</h3>
+        <p>Usa el proyecto definido en <code>js/firebase-config.js</code> para este ambiente.</p>
+        <button class="btn btn-primario btn-bloque" id="btn-fb" ${hayFirebase ? "" : "disabled"}>${icon("check")}<span>${hayFirebase ? "Conectar" : "Sin configuración para este ambiente"}</span></button>
       </div>
       <div class="setup-op">
         <h3>${icon("box")} Probar en modo local</h3>
-        <p>Los datos quedan sólo en este navegador. Ideal para probar el sistema antes de conectar Firebase. Después podés exportar un respaldo e importarlo en la nube.</p>
+        <p>Los datos quedan sólo en este navegador. Sólo disponible en la PC de desarrollo.</p>
         <button class="btn btn-secundario btn-bloque" id="btn-local">${icon("eye")}<span>Usar modo local</span></button>
       </div>
     </div>`);
   raiz.querySelector("#btn-fb").addEventListener("click", () => {
-    try {
-      guardarConfigFirebase(raiz.querySelector("#cfg-fb").value);
-      localStorage.setItem(CLAVE_MODO, "firebase");
-      location.reload();
-    } catch (e) {
-      toast(e.message, "error", 6000);
-    }
+    localStorage.setItem(CLAVE_MODO, "firebase");
+    location.reload();
   });
   raiz.querySelector("#btn-local").addEventListener("click", () => {
     localStorage.setItem(CLAVE_MODO, "local");
@@ -195,17 +221,29 @@ function pantallaSetup(error = "") {
   });
 }
 
-function pantallaLogin() {
-  const local = estado.modo === "local";
+// Sitio publicado sin configuración para este ambiente (por ejemplo, un sandbox todavía no creado).
+function pantallaSinConfiguracion(detalle = "") {
   pantallaCentrada(`
     ${marcaHtml()}
+    <div class="alerta alerta-aviso">${icon("alert")}<span>El ambiente <strong>${esc(NOMBRE_ENTORNO[ENTORNO])}</strong> todavía no está configurado.</span></div>
+    <p class="acceso-texto">El administrador del sistema tiene que completar la configuración de Firebase de este ambiente.</p>
+    ${detalle ? `<p class="acceso-pie">${esc(detalle)}</p>` : ""}`);
+}
+
+function pantallaLogin() {
+  const local = estado.modo === "local";
+  const motivo = sessionStorage.getItem("p01:motivoCierre");
+  sessionStorage.removeItem("p01:motivoCierre");
+  pantallaCentrada(`
+    ${marcaHtml()}
+    ${motivo && MOTIVOS_CIERRE[motivo] ? `<div class="alerta alerta-info">${icon("shield")}<span>${esc(MOTIVOS_CIERRE[motivo])}</span></div>` : ""}
     <p class="acceso-texto">Ingresá para gestionar tus empresas, comprobantes RG 90, contabilidad y reportes.</p>
     <button class="btn btn-google btn-bloque" id="btn-login">
       ${local ? icon("eye") : `<svg class="ico" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>`}
       <span>${local ? "Entrar en modo local" : "Ingresar con Google"}</span>
     </button>
     <p class="acceso-pie">${local ? "Modo local · los datos se guardan en este navegador" : "Acceso restringido a correos autorizados"}</p>
-    <button class="btn btn-fantasma btn-chico" id="btn-cambiar">${icon("settings")}<span>Cambiar modo de conexión</span></button>`);
+    ${esHostLocal() ? `<button class="btn btn-fantasma btn-chico" id="btn-cambiar">${icon("settings")}<span>Cambiar modo (sólo en desarrollo)</span></button>` : ""}`);
   raiz.querySelector("#btn-login").addEventListener("click", async (e) => {
     e.currentTarget.disabled = true;
     try {
@@ -215,7 +253,7 @@ function pantallaLogin() {
       e.currentTarget.disabled = false;
     }
   });
-  raiz.querySelector("#btn-cambiar").addEventListener("click", () => {
+  raiz.querySelector("#btn-cambiar")?.addEventListener("click", () => {
     localStorage.removeItem(CLAVE_MODO);
     pantallaSetup();
   });
@@ -273,10 +311,16 @@ async function cargarSesion() {
   estado.permisos = estado.esAdmin ? Object.fromEntries(PERMISOS.map((x) => [x.id, true])) : { ...(estado.roles[estado.rol]?.permisos || { ver: true }) };
   db.setPermisos((accion, ruta) => {
     if (estado.esAdmin) return true;
-    if (/^(profesionales|imagenes)(\/|$)/.test(ruta) && (accion === "crear" || accion === "editar")) return ctx.puede("responsables") || ctx.puede("empresas");
+    if (ruta === "integracionesLog") return accion === "crear";
+    if (ruta === "integraciones") return ctx.puede("configurar");
+    if (/^(profesionales|imagenes|imagenesMini)(\/|$)/.test(ruta) && (accion === "crear" || accion === "editar")) return ctx.puede("responsables") || ctx.puede("empresas") || (ruta !== "profesionales" && ctx.puede(accion));
     if (ruta === "empresas" && (accion === "crear" || accion === "editar")) return ctx.puede("empresas") || ctx.puede("configurar");
     if (/\/(conceptos|sucursales|centros|cuentas)$/.test(ruta) && accion !== "eliminar") return ctx.puede("configurar") || ctx.puede(accion);
     return ctx.puede(accion);
+  });
+  // Integraciones: cada alta, cambio o baja dispara los conectores configurados (webhooks, etc.).
+  db.setObservador((evento) => {
+    import("./integraciones.js").then((m) => m.alEvento(ctx_getters(), evento)).catch(() => {});
   });
   try {
     const general = await db.leerDoc("config/general");
@@ -292,6 +336,7 @@ async function cargarSesion() {
     toast(e, "error", 8000);
   }
   pintarShell();
+  iniciarControlSesion({ config: estado.config, uid: estado.usuario.uid, cerrar: cerrarSesionSegura });
   window.onhashchange = enrutar;
   if (!location.hash || !rutaPermitida(location.hash.replace("#/", "").split("?")[0])) {
     history.replaceState(null, "", estado.empresas.length ? "#/inicio" : "#/empresas");
@@ -302,6 +347,7 @@ async function cargarSesion() {
 function rutaPermitida(nombre) {
   const r = RUTAS[nombre];
   if (!r) return false;
+  if (r.soloAdmin) return estado.esAdmin;
   return !r.permiso || r.permiso.some((p) => ctx.puede(p));
 }
 
@@ -323,7 +369,7 @@ function pintarShell() {
             </div>`).join("")}
         </nav>
         <div class="sidebar-pie">
-          <span class="insignia ${estado.modo === "local" ? "insignia-aviso" : "insignia-ok"}">${estado.modo === "local" ? "Modo local" : "Firebase"}</span>
+          <span class="insignia ${estado.modo === "local" || ES_SANDBOX ? "insignia-aviso" : "insignia-ok"}">${estado.modo === "local" ? "Modo local" : ES_SANDBOX ? "Sandbox" : "Producción"}</span>
           <span class="version">v${APP.version}</span>
         </div>
       </aside>
@@ -395,7 +441,7 @@ function pintarShell() {
   raiz.querySelector("#btn-usuario").addEventListener("click", (e) => { e.stopPropagation(); menu.classList.toggle("visible"); });
   document.addEventListener("click", () => menu.classList.remove("visible"));
   raiz.querySelector("#btn-salir").addEventListener("click", async () => {
-    if (await confirmar("¿Cerrar la sesión?", { textoOk: "Cerrar sesión" })) estado.auth.salir();
+    if (await confirmar("¿Cerrar la sesión?", { textoOk: "Cerrar sesión" })) cerrarSesionSegura("manual");
   });
 }
 
@@ -464,31 +510,58 @@ function ctx_getters() {
     cambiarModo: ctx.cambiarModo,
     salir: ctx.salir,
     refrescar: enrutar,
+    entorno: ENTORNO,
   };
 }
 
+function marcarSandbox() {
+  if (!ES_SANDBOX || document.getElementById("franja-sandbox")) return;
+  document.body.classList.add("es-sandbox");
+  const franja = document.createElement("div");
+  franja.id = "franja-sandbox";
+  franja.className = "franja-sandbox";
+  franja.textContent = "SANDBOX — datos de prueba. Lo que hagas aquí no afecta a producción.";
+  document.body.prepend(franja);
+}
+
 async function arrancar() {
+  limpiarOverrides();
+  marcarSandbox();
   estado.apariencia = leerAparienciaLocal();
   aplicarApariencia(estado.apariencia);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => aplicarApariencia(estado.apariencia));
-  let modo = localStorage.getItem(CLAVE_MODO);
   const cfg = obtenerConfigFirebase();
-  if (!modo && cfg) modo = "firebase";
-  if (!modo) return pantallaSetup();
-  if (modo === "firebase" && !cfg) return pantallaSetup("Falta la configuración de Firebase.");
+  let modo;
+  if (esHostLocal()) {
+    modo = localStorage.getItem(CLAVE_MODO);
+    if (!modo) return pantallaSetup();
+    if (modo === "firebase" && !cfg) return pantallaSetup("Este ambiente no tiene configuración de Firebase.");
+  } else {
+    // Sitio publicado: siempre Firebase del ambiente; se ignora cualquier modo guardado.
+    localStorage.removeItem(CLAVE_MODO);
+    if (!cfg) return pantallaSinConfiguracion();
+    modo = "firebase";
+  }
   estado.modo = modo;
   if (modo === "firebase") {
     try {
       estado.fb = await iniciarFirebase(cfg);
     } catch (e) {
-      return pantallaSetup(`No se pudo iniciar Firebase: ${traducirError(e)}`);
+      return esHostLocal() ? pantallaSetup(`No se pudo iniciar Firebase: ${traducirError(e)}`) : pantallaSinConfiguracion(traducirError(e));
     }
   }
   db.iniciar({ modo, fb: estado.fb });
   estado.auth = crearAuth(modo, estado.fb);
   estado.auth.alCambiar(async (u) => {
+    const habia = Boolean(estado.usuario);
     estado.usuario = u;
-    if (!u) return pantallaLogin();
+    if (!u) {
+      // Sesión cerrada (aquí o en otra pestaña): no dejar datos en memoria.
+      detenerControlSesion();
+      db.limpiarCache();
+      if (habia) return location.reload();
+      return pantallaLogin();
+    }
     await cargarSesion();
   });
 }

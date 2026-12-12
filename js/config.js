@@ -1,6 +1,6 @@
 export const APP = {
   nombre: "Contable PY",
-  version: "1.2.0",
+  version: "1.3.0",
   prefijoStorage: "p01",
 };
 
@@ -137,6 +137,15 @@ export const RUBROS_ACTIVO = [
 
 // Proveedores de IA. "api" indica el formato: gemini, openai (chat/completions) o anthropic.
 export const IA_PROVEEDORES = {
+  firebase: {
+    nombre: "Gemini vía Firebase (sin clave) · recomendado",
+    api: "firebase",
+    modelos: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
+    endpoint: "",
+    ayuda: "Usa Firebase AI Logic del propio proyecto: no hay clave que guardar ni que pueda filtrarse. Requiere habilitarlo una vez en la consola de Firebase (AI Logic → Comenzar → Gemini Developer API).",
+    pdf: true,
+    sinClave: true,
+  },
   gemini: {
     nombre: "Google Gemini",
     api: "gemini",
@@ -230,7 +239,7 @@ export const IA_TAREAS = [
 ];
 
 export const IA_DEFECTO = {
-  perfiles: [{ id: "principal", nombre: "Principal", proveedor: "gemini", modelo: "gemini-2.5-flash", apiKey: "", endpoint: "", temperatura: 0.3, maxTokens: 4096 }],
+  perfiles: [{ id: "principal", nombre: "Principal", proveedor: "firebase", modelo: "gemini-2.5-flash", apiKey: "", endpoint: "", temperatura: 0.3, maxTokens: 4096 }],
   tareas: { asistente: "principal", lectura: "principal", clasificar: "principal", control: "principal" },
   guardarEn: "navegador",
   instrucciones:
@@ -434,4 +443,41 @@ export const CONCEPTOS_BASE = [
   { nombre: "Energía y comunicaciones", operacion: "compra", cuenta: "5.2.05", imputaIVA: true, imputaIRE: true, imputaIRP: false },
   { nombre: "Venta de mercaderías", operacion: "venta", cuenta: "", imputaIVA: true, imputaIRE: true, imputaIRP: false },
   { nombre: "Servicios prestados", operacion: "venta", cuenta: "4.1.04", imputaIVA: true, imputaIRE: true, imputaIRP: false },
+];
+
+// ---------- Plataforma: imágenes, sesión e integraciones ----------
+export const IMAGENES_DEFECTO = {
+  maxLado: 1600,
+  calidad: 0.72,
+  marcaAgua: { activa: false, tipo: "texto", texto: "", logoId: "", posicion: "abajo-derecha", opacidad: 0.4, tamano: 0.35 },
+  guardarOriginal: false,
+};
+
+export const SESION_DEFECTO = {
+  inactividadMin: 30, // cierre automático por inactividad
+  avisoSeg: 60, // aviso previo con opción "Seguir conectado"
+  maximaHoras: 12, // duración máxima de una sesión aunque haya actividad
+};
+
+export const EVENTOS_INTEGRACION = [
+  { id: "comprobante.alta", nombre: "Comprobante cargado" },
+  { id: "comprobante.modificacion", nombre: "Comprobante modificado" },
+  { id: "comprobante.baja", nombre: "Comprobante eliminado" },
+  { id: "asiento.alta", nombre: "Asiento registrado" },
+  { id: "persona.alta", nombre: "Cliente o proveedor nuevo" },
+  { id: "pago.alta", nombre: "Cobro o pago registrado" },
+  { id: "manual", nombre: "Sólo manual (botón Probar)" },
+];
+
+// Colección de empresa → prefijo del evento.
+export const EVENTO_DE_COLECCION = { comprobantes: "comprobante", asientos: "asiento", personas: "persona", pagos: "pago" };
+
+export const TIPOS_INTEGRACION = [
+  { id: "webhook", nombre: "HTTP / Webhook", descripcion: "Envía los datos del evento a una URL (el destino debe aceptar CORS). Sin secretos: si hace falta una clave, usá «vía puente»." },
+  { id: "puente", nombre: "HTTP vía puente local", descripcion: "Igual que el webhook pero lo envía el puente de tu PC, que agrega las claves secretas y llega a servicios sin CORS (bancos, BCP, sistemas internos)." },
+  { id: "gemini", nombre: "Gemini (IA) vía Firebase", descripcion: "Asistente y lectura de comprobantes sin clave en el navegador (Firebase AI Logic)." },
+  { id: "sifen", nombre: "SIFEN · e-Kuatia (DNIT)", descripcion: "Factura electrónica y consulta de CDC/RUC mediante el puente con el certificado .p12." },
+  { id: "maps", nombre: "Google Maps", descripcion: "Mapa y búsqueda de direcciones para empresas, clientes y proveedores." },
+  { id: "rg90", nombre: "RG 90 · Marangatu (DNIT)", descripcion: "Archivo mensual de compras y ventas para subir en Marangatu (sin API pública)." },
+  { id: "paquete", nombre: "Paquete Vértice (ERP / Alquiler)", descripcion: "Importa facturas emitidas o recibidas exportadas por Vértice ERP o Vértice Alquiler." },
 ];
