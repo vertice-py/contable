@@ -5,7 +5,8 @@ import { cargarConfigIA, guardarConfigIA, preguntarIA, listarModelos } from "../
 import { selectorImagen } from "../imagen.js";
 import { configImpresion, configEstudio, imprimirDocumento } from "../imprimir.js";
 import { configSifen, puente as puenteSifen, tokenPuente, guardarTokenPuente } from "../sifen.js";
-import { guardarConfigFirebase, borrarConfigFirebase, obtenerConfigFirebase, firebaseConfig, configuracionValida } from "../firebase-config.js";
+import { obtenerConfigFirebase } from "../firebase-config.js";
+import { ENTORNO, NOMBRE_ENTORNO } from "../entorno.js";
 
 const PESTANAS = [
   { id: "parametros", texto: "Parámetros", icono: "settings", empresa: true },
@@ -16,7 +17,7 @@ const PESTANAS = [
   { id: "integraciones", texto: "Integraciones (SIFEN)", icono: "link" },
   { id: "usuarios", texto: "Usuarios y permisos", icono: "shield" },
   { id: "apariencia", texto: "Apariencia", icono: "palette" },
-  { id: "datos", texto: "Datos y respaldo", icono: "database" },
+  { id: "datos", texto: "Datos y conexión", icono: "database" },
 ];
 
 const CUENTAS_PARAM = [
@@ -526,7 +527,7 @@ export default {
             ${renderCampos(campos, s)}
             <div class="span-full alerta alerta-info">${icon("info")}<span>
               <strong>Sin servidor</strong> ya podés: importar uno o muchos XML de facturas electrónicas recibidas, pegar el CDC (se obtienen RUC, número, fecha y tipo) o leer el QR del KuDE.<br>
-              <strong>Con el puente</strong> (carpeta <code>herramientas/sifen-puente</code>, Node.js) se consulta el CDC en SIFEN y se traen todos los datos, se emiten facturas y notas de crédito electrónicas y se cancelan. El puente guarda el certificado digital (.p12) y el CSC de la empresa: nunca pasan por el navegador ni por Firestore.
+              <strong>Con el puente</strong> (carpeta <code>herramientas/puente</code>, Node.js) se consulta el CDC en SIFEN y se traen todos los datos, se emiten facturas y notas de crédito electrónicas y se cancelan. El puente guarda el certificado digital (.p12) y el CSC de la empresa: nunca pasan por el navegador ni por Firestore.
             </span></div>
             ${editable ? `<div class="span-full fila-botones fin">${boton("Probar conexión", { icono: "bolt", accion: "probar" })}${boton("Guardar", { icono: "check", clase: "btn-primario", accion: "guardar" })}</div>` : ""}
             <div class="span-full" data-res></div>
@@ -683,77 +684,23 @@ export default {
 
       async datos() {
         const cfgFb = obtenerConfigFirebase();
-        const fijo = configuracionValida(firebaseConfig);
         zona.innerHTML = `
           <div class="grid-2">
             <div class="card">
-              <h3 class="card-titulo">${icon("download")} Respaldo</h3>
-              <p>Descargá un archivo JSON con todos los datos para guardarlo o migrarlo (por ejemplo de modo local a Firebase).</p>
-              <div class="fila-botones">${ctx.empresa ? boton("Respaldar empresa actual", { icono: "building", accion: "exp-actual" }) : ""}${boton("Respaldar todas las empresas", { icono: "database", clase: "btn-primario", accion: "exp-todas" })}</div>
-              <h3 class="card-titulo mt">${icon("upload")} Restaurar</h3>
-              <p>Importa un respaldo JSON. Los registros con el mismo identificador se sobrescriben.</p>
-              <input type="file" accept=".json" data-arch-restaurar>
-              <div class="fila-botones">${boton("Restaurar respaldo", { icono: "upload", accion: "restaurar" })}</div>
+              <h3 class="card-titulo">${icon("database")} Copias de seguridad y ambientes</h3>
+              <p>Las copias de seguridad (manual y automática nocturna), los ambientes Producción y Sandbox, las integraciones, las imágenes y el cierre automático de sesión se gestionan en <strong>Plataforma</strong> (sólo administradores).</p>
+              ${ctx.esAdmin ? `<div class="fila-botones"><a class="btn btn-primario" href="#/plataforma">${icon("layers")}<span>Ir a Plataforma</span></a></div>` : ""}
             </div>
             <div class="card">
               <h3 class="card-titulo">${icon("database")} Conexión</h3>
-              <p>Modo actual: ${ctx.db.modo === "firebase" ? insignia("Firebase · Firestore", "ok") : insignia("Local (este navegador)", "aviso")}</p>
-              ${cfgFb ? `<p class="ayuda">Proyecto: <code>${esc(cfgFb.projectId)}</code>${fijo ? " (definido en js/firebase-config.js)" : " (guardado en este navegador)"}</p>` : ""}
-              <div class="campo"><label>Configuración de Firebase (firebaseConfig)</label><textarea rows="6" data-fb placeholder='{ "apiKey": "...", "projectId": "proyect01-e3f88", "appId": "..." }'></textarea></div>
-              <div class="fila-botones">
-                ${boton("Guardar y usar Firebase", { icono: "check", clase: "btn-primario", accion: "fb" })}
-                ${ctx.db.modo === "firebase" ? boton("Cambiar a modo local", { icono: "box", accion: "local" }) : cfgFb ? boton("Usar Firebase", { icono: "database", accion: "usar-fb" }) : ""}
-                ${!fijo && cfgFb ? boton("Olvidar configuración", { icono: "trash", accion: "olvidar" }) : ""}
-              </div>
+              <p>Ambiente: ${insignia(NOMBRE_ENTORNO[ENTORNO], ENTORNO === "produccion" ? "ok" : "aviso")} · ${ctx.db.modo === "firebase" ? insignia("Firebase · Firestore", "ok") : insignia("Local (este navegador)", "aviso")}</p>
+              ${cfgFb && ctx.db.modo === "firebase" ? `<p class="ayuda">Proyecto: <code>${esc(cfgFb.projectId)}</code>. La conexión es fija para este sitio y no se puede cambiar desde el navegador.</p>` : ""}
               <h3 class="card-titulo mt">${icon("refresh")} Mantenimiento</h3>
               <div class="fila-botones">${boton("Limpiar caché", { icono: "refresh", accion: "cache" })}</div>
               <p class="ayuda">Versión ${APP.version}.</p>
             </div>
           </div>`;
-        const on = (accion, fn) => zona.querySelector(`[data-accion="${accion}"]`)?.addEventListener("click", async () => { try { await fn(); } catch (e) { toast(e, "error", 7000); } });
-        const respaldar = async (empresas) => {
-          toast("Preparando respaldo…", "info");
-          const salida = { app: APP.nombre, version: APP.version, fecha: new Date().toISOString(), config: { general: await ctx.db.leerDoc("config/general") }, globales: {}, empresas: [] };
-          for (const col of ["profesionales", "imagenes"]) salida.globales[col] = await ctx.db.listar(col, { fresco: true, incluirEliminados: true }).catch(() => []);
-          for (const e of empresas) {
-            const colecciones = {};
-            for (const col of COLECCIONES_EMPRESA) colecciones[col] = await ctx.db.listar(`empresas/${e.id}/${col}`, { fresco: true, incluirEliminados: true });
-            salida.empresas.push({ empresa: e, colecciones });
-          }
-          descargarJSON(`respaldo_${empresas.length === 1 ? empresas[0].ruc : "todas"}_${new Date().toISOString().slice(0, 10)}.json`, salida);
-          toast("Respaldo descargado.");
-        };
-        on("exp-actual", () => respaldar([ctx.empresa]));
-        on("exp-todas", () => respaldar(ctx.estado.empresas));
-        on("restaurar", async () => {
-          const archivo = zona.querySelector("[data-arch-restaurar]").files[0];
-          if (!archivo) throw new Error("Elegí un archivo de respaldo.");
-          const datos = JSON.parse(await leerArchivoTexto(archivo));
-          if (!Array.isArray(datos.empresas)) throw new Error("El archivo no es un respaldo válido.");
-          const total = datos.empresas.reduce((n, e) => n + Object.values(e.colecciones || {}).reduce((m, l) => m + l.length, 0), 0);
-          if (!(await confirmar(`Se restaurarán ${datos.empresas.length} empresa(s) con ${total} registros (respaldo del ${fmtFechaHora(datos.fecha)}).`, { textoOk: "Restaurar" }))) return;
-          if (datos.config?.general && ctx.esAdmin) {
-            const { id, ...g } = datos.config.general;
-            await ctx.db.reemplazarDoc("config/general", g);
-          }
-          for (const [col, lista] of Object.entries(datos.globales || {})) if (lista?.length) await ctx.db.guardarLote(col, lista, { conservarSellos: true });
-          for (const { empresa, colecciones } of datos.empresas) {
-            const { id, ...e } = empresa;
-            await ctx.db.guardarLote("empresas", [{ id, ...e }], { conservarSellos: true });
-            for (const [col, lista] of Object.entries(colecciones || {})) if (lista.length) await ctx.db.guardarLote(`empresas/${id}/${col}`, lista, { conservarSellos: true });
-          }
-          toast("Respaldo restaurado. Recargando…");
-          setTimeout(() => location.reload(), 1200);
-        });
-        on("fb", async () => {
-          guardarConfigFirebase(zona.querySelector("[data-fb]").value);
-          if (!(await confirmar("Se cambiará a Firebase y la aplicación se recargará. Si tenías datos en modo local, exportá antes un respaldo para restaurarlo en la nube."))) return;
-          ctx.cambiarModo("firebase");
-        });
-        on("usar-fb", () => ctx.cambiarModo("firebase"));
-        on("local", async () => { if (await confirmar("¿Cambiar a modo local? Verás los datos guardados en este navegador.")) ctx.cambiarModo("local"); });
-        on("olvidar", async () => { if (await confirmar("¿Olvidar la configuración de Firebase guardada en este navegador?")) { borrarConfigFirebase(); ctx.cambiarModo("local"); } });
-        on("cache", () => { ctx.db.limpiarCache(); toast("Caché limpiada."); });
+        zona.querySelector('[data-accion="cache"]')?.addEventListener("click", () => { ctx.db.limpiarCache(); toast("Caché limpiada."); });
       },
     };
 

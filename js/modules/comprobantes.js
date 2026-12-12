@@ -627,6 +627,14 @@ Listas: ${JSON.stringify(lista)}` }], { json: true }));
       actualizarVisibles();
       actualizarResumen();
       avisar();
+      if (v.imagenId) {
+        const zonaImg = el(`<div class="span-full comprobante-imagen"><span class="ayuda">${icon("image")} Imagen del comprobante</span></div>`);
+        form.querySelector(".form-grid")?.appendChild(zonaImg) || form.appendChild(zonaImg);
+        import("../imagen.js").then(async ({ obtenerImagen }) => {
+          const url = await obtenerImagen(ctx.db, v.imagenId);
+          if (url) zonaImg.insertAdjacentHTML("beforeend", `<a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Imagen del comprobante"></a>`);
+        });
+      }
 
       const modal = abrirModal({
         titulo: existente ? `Editar ${esCompra ? "compra" : "venta"}` : `Nueva ${esCompra ? "compra" : "venta"}`,
@@ -659,6 +667,7 @@ Listas: ${JSON.stringify(lista)}` }], { json: true }));
                 periodo: d.fecha.slice(0, 7),
                 cotizacion: cot,
                 items: v.items || null,
+                imagenId: v.imagenId || "",
                 montosME: esME ? { monto10, monto5, exenta, total: monto10 + monto5 + exenta } : null,
                 dv: d.tipoIdentificacion === "11" ? d.dv : null,
                 vencimiento: d.condicion === "CREDITO" ? d.vencimiento || d.fecha : "",
@@ -689,6 +698,7 @@ Listas: ${JSON.stringify(lista)}` }], { json: true }));
         contenido: `
           <p>Subí una foto o PDF del comprobante. La IA (${esc(cfg.proveedor)} · ${esc(cfg.modelo)}) extraerá los datos y vas a poder revisarlos antes de guardar.</p>
           <label class="zona-archivo">${icon("upload")}<span>Elegí o arrastrá un archivo (JPG, PNG, PDF)</span><input type="file" accept="image/*,application/pdf" id="arch-ia"></label>
+          <label class="switch switch-chico"><input type="checkbox" id="guardar-img" checked><span class="switch-pista"></span><span class="switch-texto">Guardar la imagen junto al comprobante (liviana y con la marca de agua configurada)</span></label>
           <div data-estado class="ayuda"></div>`,
         acciones: [
           { texto: "Cancelar" },
@@ -704,6 +714,15 @@ Listas: ${JSON.stringify(lista)}` }], { json: true }));
               const adj = await leerArchivoBase64(archivo);
               const respuesta = await preguntarIA(cfg, [{ rol: "usuario", texto: PROMPT_LEER_COMPROBANTE, archivos: [adj] }], { json: true });
               const j = extraerJSON(respuesta);
+              let imagenId = "";
+              if (cuerpo.querySelector("#guardar-img")?.checked && archivo.type.startsWith("image/")) {
+                try {
+                  const { guardarFoto } = await import("../imagen.js");
+                  imagenId = (await guardarFoto(ctx.db, archivo, { tipo: "comprobante" })).id;
+                } catch (e) {
+                  toast(`No se guardó la imagen: ${e.message || e}`, "aviso", 6000);
+                }
+              }
               const rucPersona = String((esCompra ? j.rucEmisor : j.rucReceptor) || "").replace(/[^0-9A-Za-z]/g, "");
               const persona = personas.find((p) => p.ruc === rucPersona);
               const tipo = ctx.config.tiposComprobante.some((t) => t.codigo === j.tipoComprobante) ? j.tipoComprobante : "FACTURA";
@@ -722,6 +741,7 @@ Listas: ${JSON.stringify(lista)}` }], { json: true }));
                 exenta: Number(j.exenta) || 0,
                 observacion: j.concepto || "",
                 cdc: decodificarCDC(j.cdc || "") ? limpiarCDC(j.cdc) : "",
+                imagenId,
               });
               toast("Revisá los datos extraídos antes de guardar.", "info", 5000);
             },

@@ -2,6 +2,7 @@ import { vistaABM, insignia, boton, toast, confirmar, pedirMotivo, opciones, ico
 import { esc, formatearRuc, hoyISO, sumarMeses, periodoActual, calcularDV } from "../utils.js";
 import { COLECCIONES_EMPRESA, PLAN_CUENTAS_BASE, CONCEPTOS_BASE, FUNCIONES_RESPONSABLE } from "../config.js";
 import { selectorImagen } from "../imagen.js";
+import { conectarUbicacion } from "../mapas.js";
 import { listarProfesionales } from "./responsables.js";
 import { calcularMontos, armarAsientoComprobante } from "../contabilidad.js";
 import { parametrosDe } from "../app.js";
@@ -14,6 +15,8 @@ const camposBase = (fila) => [
   { nombre: "actividad", etiqueta: "Actividad principal" },
   { nombre: "domicilio", etiqueta: "Domicilio", ancho: 2 },
   { nombre: "localidad", etiqueta: "Localidad" },
+  { nombre: "lat", etiqueta: "Latitud", tipo: "numero", paso: "any", ayuda: "Se completa con «Ubicar en el mapa»." },
+  { nombre: "lng", etiqueta: "Longitud", tipo: "numero", paso: "any" },
   { nombre: "telefono", etiqueta: "Teléfono" },
   { nombre: "email", etiqueta: "Correo", tipo: "email" },
   { tipo: "titulo", etiqueta: "Régimen tributario" },
@@ -192,6 +195,7 @@ export default {
       permisoEditar: "empresas",
       extraForm: () => `<div class="form-titulo span-full">Logo y responsables</div><div class="span-2" data-logo></div><div class="span-2" data-responsables></div>`,
       alMontarForm: async (form, fila) => {
+        conectarUbicacion(form, ctx, { direccion: "domicilio", ciudad: "localidad" }).catch(() => {});
         form._logoId = fila?.logoId || "";
         form._leerResponsables = editorResponsables(form.querySelector("[data-responsables]"), profesionales, fila?.responsables, !ctx.puede("empresas"));
         await selectorImagen(form.querySelector("[data-logo]"), {

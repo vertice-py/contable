@@ -1,4 +1,5 @@
 import { vistaABM, insignia, boton, toast, abrirModal } from "../ui.js";
+import { conectarUbicacion } from "../mapas.js";
 import { esc, formatearRuc, parseCSV, leerArchivoTexto, calcularDV, toCSV, descargarCSV } from "../utils.js";
 
 export const TIPOS_PERSONA = [
@@ -27,10 +28,13 @@ export default {
         { nombre: "email", etiqueta: "Correo", tipo: "email" },
         { nombre: "ciudad", etiqueta: "Ciudad" },
         { nombre: "direccion", etiqueta: "Dirección", ancho: 2 },
+        { nombre: "lat", etiqueta: "Latitud", tipo: "numero", paso: "any", ayuda: "Se completa con «Ubicar en el mapa»." },
+        { nombre: "lng", etiqueta: "Longitud", tipo: "numero", paso: "any" },
         { nombre: "contacto", etiqueta: "Persona de contacto" },
         { nombre: "observacion", etiqueta: "Observaciones", tipo: "textarea", ancho: "full" },
         { nombre: "activo", etiqueta: "", tipo: "checkbox", textoCheck: "Activo", defecto: true },
       ],
+      alMontarForm: (form) => conectarUbicacion(form, ctx).catch(() => {}),
       ordenar: (a, b) => String(a.razonSocial).localeCompare(String(b.razonSocial), "es"),
       columnas: [
         { titulo: "Razón social", campo: "razonSocial", formato: (v) => `<strong>${esc(v)}</strong>` },
