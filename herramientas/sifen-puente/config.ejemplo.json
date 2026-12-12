@@ -2,7 +2,7 @@
   "puerto": 8787,
   "ambiente": "test",
   "token": "cambiá-esto-por-una-clave-larga",
-  "origenesPermitidos": ["https://jorgedavidmcoronel.github.io", "http://localhost:5500"],
+  "origenesPermitidos": ["https://vertice-py.github.io", "http://localhost:5500"],
   "guardarXML": true,
   "empresas": [
     {

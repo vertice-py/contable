@@ -29,7 +29,7 @@ La app web corre en el navegador y no puede guardar el certificado digital de la
      - `ruc` sin DV.
      - Ruta del certificado `.p12` y su `clave`.
      - `idCSC` y `csc`: los da la DNIT al habilitar la facturación electrónica.
-   - `origenesPermitidos`: la dirección de la app, por ejemplo `https://jorgedavidmcoronel.github.io`.
+   - `origenesPermitidos`: la dirección de la app, por ejemplo `https://vertice-py.github.io`.
 4. Iniciá el puente:
    ```powershell
    npm start

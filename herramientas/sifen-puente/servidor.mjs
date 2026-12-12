@@ -19,7 +19,7 @@ import setApi from "facturacionelectronicapy-setapi";
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const cfg = JSON.parse(fs.readFileSync(path.join(dir, "config.json"), "utf8"));
 const PUERTO = Number(process.env.PORT || cfg.puerto || 8787);
-const ORIGENES = cfg.origenesPermitidos || ["https://jorgedavidmcoronel.github.io", "http://localhost:5500", "http://localhost:5517"];
+const ORIGENES = cfg.origenesPermitidos || ["https://vertice-py.github.io", "http://localhost:5500", "http://localhost:5517"];
 let secuencia = Date.now() % 1e9;
 
 function empresaPorRuc(ruc) {
