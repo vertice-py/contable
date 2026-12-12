@@ -22,7 +22,8 @@ Sistema web contable y tributario **multi-empresa para Paraguay**, reemplazo mod
 | Control de datos | Detecta comprobantes cargados dos veces, padrón repetido, DV incorrectos, montos/IVA que no cuadran, saltos de numeración, saldos inconsistentes, asientos huérfanos o descuadrados; corrige con un clic y explica con IA |
 | Responsables y firmas | Lista única de contadores, representantes y auditores (documento, registro profesional, firma en PNG) que cada empresa elige en su ficha |
 | Papelera | Lo eliminado se puede restaurar; sólo el administrador borra definitivamente |
-| Configuración | Parámetros, catálogos, RG 90, membrete e impresión, IA (varias conexiones), integraciones SIFEN, usuarios y permisos, apariencia, respaldo |
+| Configuración | Parámetros, catálogos, RG 90, membrete e impresión, IA (varias conexiones), integraciones SIFEN, usuarios y permisos, apariencia |
+| Plataforma (administradores) | Ambientes Producción y Sandbox, copias de seguridad, integraciones con otros sistemas (webhooks, puente, Gemini, Google Maps, paquetes de Vértice ERP/Alquiler), imágenes livianas con marca de agua y cierre automático de sesión |
 
 ## Puesta en marcha (3 pasos)
 
@@ -34,14 +35,14 @@ Sistema web contable y tributario **multi-empresa para Paraguay**, reemplazo mod
 
 ### 2. Configuración web
 1. En Firebase → ⚙️ **Configuración del proyecto** → *Tus apps* → **Web** (`</>`) → registrá la app y copiá el objeto `firebaseConfig`.
-2. Pegá los valores en [`js/firebase-config.js`](js/firebase-config.js) en lugar de `TU_API_KEY`, `TU_MESSAGING_SENDER_ID` y `TU_APP_ID`.
-   *(Alternativa: dejalo con los marcadores y pegá la configuración en la pantalla inicial de la app; queda guardada sólo en ese navegador.)*
+2. Pegá los valores en [`js/firebase-config.js`](js/firebase-config.js), en `produccion` (y en `sandbox` los del proyecto de pruebas).
+   La configuración **sólo** sale de ese archivo: desde v1.3 ya no se puede pegar otra en la pantalla inicial (eso permitía conectar la app a un proyecto ajeno).
 
 > La `apiKey` web de Firebase no es secreta: identifica al proyecto. La seguridad la dan las **reglas de Firestore** y la lista de correos autorizados.
 
 ### 3. Publicar en GitHub Pages
 1. Subí el contenido de esta carpeta a la raíz del repositorio `vertice-py/contable` (rama `main`).
-2. En GitHub → **Settings → Pages** → *Build and deployment* → **Deploy from a branch** → `main` / `/ (root)` → Save.
+2. En GitHub → **Settings → Pages** → *Build and deployment* → **Source: GitHub Actions**. Producción se publica desde la rama `main` y el sandbox desde la rama `sandbox` (en `…/sandbox/`), con el flujo `.github/workflows/pages.yml` (GitHub → **Settings → Pages → Source: GitHub Actions**). La carpeta `herramientas/`, la documentación y los archivos de configuración del repositorio no se publican. Para crear el sandbox, creá la rama `sandbox` desde `main` (GitHub → Branches → New branch).
 3. En uno o dos minutos la app queda en `https://vertice-py.github.io/contable/`. Ingresá con Google con el correo que pusiste en las reglas y, desde **Configuración → Acceso**, agregá a los demás usuarios.
 
 ```powershell
@@ -56,7 +57,7 @@ git add . ; git commit -m "Sistema contable PY: versión inicial" ; git push
 
 ## Probar sin Firebase (modo local)
 
-En la pantalla inicial elegí **Usar modo local**: los datos se guardan en el navegador. Desde **Empresas → Cargar empresa de ejemplo** se crea una empresa con plan de cuentas, contactos, timbrados, compras, ventas, asientos y activos para explorar todo. Para pasar esos datos a la nube: **Configuración → Datos y respaldo → Respaldar todas las empresas**, conectá Firebase y luego **Restaurar respaldo**.
+Sólo en tu PC (`localhost`): en la pantalla inicial elegí **Usar modo local** y los datos se guardan en el navegador. En el sitio publicado esta opción no existe. Desde **Empresas → Cargar empresa de ejemplo** se crea una empresa con plan de cuentas, contactos, timbrados, compras, ventas, asientos y activos para explorar todo. Para pasar esos datos a Firebase: **Plataforma → Copias → Todas las empresas** y después restaurá la copia en **Sandbox**.
 
 Para abrirlo en tu PC hace falta un servidor local (los módulos ES no funcionan con `file://`):
 
@@ -104,7 +105,39 @@ Todos los listados, libros, reportes y documentos (ficha de comprobante, asiento
 ## Facturación electrónica (SIFEN)
 
 - Sin servidor: importar XML de documentos electrónicos (uno o muchos), pegar el CDC o leer el QR del KuDE.
-- Con el puente (`herramientas/sifen-puente`, Node.js): consulta del CDC en SIFEN, emisión de facturas y notas electrónicas, cancelación. El certificado `.p12` y el CSC quedan sólo en el puente. Ver su `LEEME.md`.
+- Con el puente (`herramientas/puente`, antes `herramientas/sifen-puente`, Node.js): consulta del CDC en SIFEN, emisión de facturas y notas electrónicas, cancelación. El certificado `.p12` y el CSC quedan sólo en el puente. Ver su `LEEME.md`.
+
+## Plataforma: ambientes, copias, integraciones (v1.3)
+
+**Producción y Sandbox.** El sitio tiene dos ambientes con la misma app y bases de datos separadas:
+
+| Ambiente | Dirección | Proyecto Firebase |
+|---|---|---|
+| Producción | `https://vertice-py.github.io/contable/` | `proyect01-e3f88` |
+| Sandbox | `https://vertice-py.github.io/contable/sandbox/` | `vertice-contable-sb` |
+
+- En Sandbox se ve una franja ámbar y el título lleva `[SB]`. Lo que se hace ahí no toca Producción.
+- **Publicar una versión:** los cambios se suben a la rama `sandbox` del repositorio y se prueban en `…/sandbox/`. Cuando están bien, en GitHub → *Actions* → **Promover sandbox a producción** → *Run workflow* (escribiendo `PROMOVER`), o desde Plataforma → Ambiente: une `sandbox` en `main` y vuelve a publicar. El sistema no guarda claves de GitHub.
+- **Datos:** desde Sandbox, *Plataforma → Ambiente → Refrescar sandbox* copia la configuración y las empresas elegidas de Producción (con opción de anonimizar nombres, teléfonos, correos y direcciones; el token del puente nunca se copia y las integraciones quedan desactivadas). Antes muestra cuántas lecturas y escrituras usará (plan gratuito: 50.000 lecturas y 20.000 escrituras por día y por proyecto) y se puede reanudar.
+- **App Check (Gemini):** Firebase exige App Check para usar Firebase AI Logic. Cada ambiente trae su clave de sitio de reCAPTCHA Enterprise (pública) en `js/entorno.js` y App Check se inicia antes de la primera consulta a Gemini. Firestore y Authentication no lo exigen, así que si reCAPTCHA falla el sistema sigue funcionando y sólo la IA muestra un aviso. En `localhost` se usa el modo depuración: la primera vez el navegador muestra en la consola un *App Check debug token* que hay que registrar en Firebase → App Check → Apps → Administrar tokens de depuración.
+- **Configuración probada:** *Pasar configuración a producción* compara y copia sólo configuración (parámetros, roles, imágenes, plan de cuentas, conceptos, sucursales y centros). Nunca comprobantes, asientos, pagos ni contadores. Queda en la auditoría de Producción.
+- Las reglas de Firestore son las mismas en los dos proyectos.
+
+**Copias de seguridad.** Copia manual (JSON con huella SHA-256) en *Plataforma → Copias*. La copia automática nocturna cifrada vive en el repositorio privado `vertice-py/respaldos`. Restaurar se permite sólo en Sandbox (o en modo local).
+
+**Integraciones.** *Plataforma → Integraciones*:
+- **HTTP / Webhook**: por cada comprobante, asiento, cliente/proveedor o pago cargado, modificado o eliminado se envía el evento a una URL (con plantilla JSON y variables `{{datos.total}}`…). Sin claves: si el destino exige una, se usa
+- **HTTP vía puente local**: el puente (`herramientas/puente`) agrega las cabeceras secretas de su `config.json` y sólo llama a hosts de su lista blanca.
+- **Gemini vía Firebase** (Firebase AI Logic): IA sin clave guardada en el navegador. Se habilita una vez en la consola de Firebase → *AI Logic* → *Gemini Developer API*, y se elige en Configuración → Inteligencia artificial.
+- **Google Maps**: con una clave de navegador restringida a `https://vertice-py.github.io/*` (Maps JavaScript API y Geocoding API) aparece «Ubicar en el mapa» en empresas y clientes/proveedores. Sin clave, se ofrece un enlace a Google Maps.
+- **Paquete Vértice**: importa facturas exportadas por Vértice ERP o Vértice Alquiler (formato en [`herramientas/paquete-vertice.md`](herramientas/paquete-vertice.md)), sin duplicar.
+- Cada ejecución queda en un registro que nadie puede modificar.
+
+**Imágenes.** Las fotos (por ejemplo la imagen de un comprobante leído con IA) se guardan en WebP, de hasta 600 KB, con miniatura para la galería y marca de agua opcional (texto o logo, posición, opacidad y tamaño, con vista previa).
+
+**Sesión.** Se cierra sola tras 30 minutos sin actividad (aviso 1 minuto antes con «Seguir conectado») y a las 12 horas como máximo; ambos valores se configuran. Al cerrarse se borran los datos guardados en el navegador y se cierra en todas las pestañas.
+
+**Seguridad del sitio.** `index.html` declara una política de seguridad de contenido (CSP): sólo se ejecutan scripts propios, de Firebase y de Google Maps. El modo local existe únicamente en `localhost`.
 
 ## Modelo de datos (Firestore)
 
@@ -128,6 +161,10 @@ empresas/{empresaId}           { nombre, razonSocial, ruc, dv, regimenIRE, contr
   bienes/{id}                  { descripcion, rubro, fechaCompra, valorCompra, vidaUtil, valorResidual, estado }
   conceptos/{id} · sucursales/{id} · centros/{id} · auditoria/{id}
 usuarios/{uid}/privado/ia      configuración personal de IA (opcional)
+integraciones/{id}             conectores (webhook, puente, Gemini, Google Maps)
+integracionesLog/{id}          registro de ejecuciones (inmutable)
+imagenesMini/{id}              miniaturas de las imágenes (galería)
+config/imagenes                tamaño, calidad y marca de agua
 ```
 
 Cada registro guarda `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, y la colección `auditoria` registra altas, modificaciones y bajas.
@@ -140,7 +177,13 @@ contable/
 ├── css/styles.css
 ├── js/
 │   ├── app.js              Router, estado global, selector de empresa y periodo
-│   ├── firebase-config.js  Configuración e inicio de Firebase (CDN 10.14.1)
+│   ├── entorno.js          Detecta Producción / Sandbox y el modo local (sólo localhost)
+│   ├── firebase-config.js  Configuración de Firebase por ambiente (CDN 10.14.1; 13.5 sólo para IA)
+│   ├── plataforma.js       Copias entre ambientes y respaldos
+│   ├── integraciones.js    Webhooks, puente, paquete Vértice, carga de Google Maps
+│   ├── mapas.js            Selector de ubicación en el mapa
+│   ├── imagen.js           Imágenes WebP livianas, miniaturas y marca de agua
+│   ├── sesion.js           Cierre automático de sesión
 │   ├── auth.js             Login con Google / modo local
 │   ├── db.js               Capa de datos (Firestore o navegador), caché y auditoría
 │   ├── ui.js               Componentes: tablas, formularios, modales, toasts, íconos
@@ -150,6 +193,10 @@ contable/
 │   ├── config.js           Catálogos y valores por defecto
 │   └── modules/            dashboard, comprobantes, saldos, cuentas, asientos, activos,
 │                           personas, timbrados, reportes, asistente, empresas, configuracion
+├── version.json            Versión publicada (la lee Plataforma)
+├── (rama sandbox)          El ambiente Sandbox se publica desde la rama `sandbox` del repositorio
+├── herramientas/puente/    Puente local (SIFEN y conectores con claves)
+├── .github/workflows/      pages.yml publica main (producción) + rama sandbox (/sandbox/); promover.yml une sandbox → main
 ├── firestore.rules
 ├── firebase.json / .firebaserc   (opcional, para `firebase deploy --only firestore:rules`)
 └── .nojekyll

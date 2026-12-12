@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Contable PY · reglas de seguridad (v1.2)
+// Vértice Contable · reglas de seguridad (v1.3)
 // - Cada usuario tiene una ficha en accesos/{correo} con su rol (admin, contador, operador, consulta),
 //   las empresas a las que accede (["*"] = todas) y si está activo.
 // - Los permisos de cada rol (los mismos de Configuración → Usuarios) se aplican también aquí, en el
@@ -10,6 +10,9 @@ rules_version = '2';
 //   tiene que ser el correo de quien escribe: nadie puede registrar algo a nombre de otro.
 // - Nadie borra físicamente datos contables salvo un administrador (o un rol con permiso "purgar"):
 //   el resto "elimina" marcando eliminado = true (papelera).
+// - Integraciones (conectores): las configura quien puede "configurar"; cada ejecución queda en
+//   integracionesLog a nombre de quien la disparó y nadie la modifica ni la borra.
+// - Las mismas reglas rigen en Producción y en Sandbox (cada ambiente es un proyecto Firebase).
 // - Se mantiene la lista anterior config/acceso {emails[], admins[]} por compatibilidad.
 //
 // Cada regla calcula una sola vez el acceso del usuario (función acceso()) y lo pasa como parámetro:
@@ -174,16 +177,54 @@ service cloud.firestore {
       return modificar(u, gestionaResponsables(u));
     }
 
-    // Logos, pie de página y firmas. Las ve todo usuario autorizado (hacen falta para imprimir);
-    // sólo las cambia quien gestiona responsables o empresas.
+    // Logos, pie de página, firmas y fotos de comprobantes (con su miniatura en imagenesMini).
+    // Las ve todo usuario autorizado (hacen falta para imprimir). Logos y firmas sólo los cambia
+    // quien gestiona responsables o empresas; las fotos de comprobantes, quien puede cargar.
     match /imagenes/{id} {
       allow read: if acceso().ok;
-      allow create: if crearResponsable(acceso());
+      allow create: if crearImagen(acceso());
       allow update: if escribirImagen(acceso());
       allow delete: if gestionaResponsables(acceso());
     }
+    match /imagenesMini/{id} {
+      allow read: if acceso().ok;
+      allow create: if crearImagen(acceso());
+      allow update: if escribirImagen(acceso());
+      allow delete: if gestionaResponsables(acceso());
+    }
+    function esFotoComprobante() {
+      return request.resource.data.get('tipo', '') in ['comprobante', 'comprobante-original'];
+    }
+    function crearImagen(u) {
+      return crearResponsable(u) || (permite(u, 'crear') && esFotoComprobante() && sellosAlta(u));
+    }
     function escribirImagen(u) {
-      return gestionaResponsables(u) && sellosCambio(u);
+      return (gestionaResponsables(u) || (permite(u, 'editar') && esFotoComprobante() && resource.data.get('tipo', '') in ['comprobante', 'comprobante-original']))
+        && sellosCambio(u);
+    }
+
+    // ---- Integraciones ----
+    match /integraciones/{id} {
+      allow read: if acceso().ok;
+      allow create: if escribirIntegracion(acceso(), true);
+      allow update: if escribirIntegracion(acceso(), false);
+      allow delete: if permite(acceso(), 'configurar');
+    }
+    function escribirIntegracion(u, alta) {
+      return permite(u, 'configurar') && (alta ? sellosAlta(u) : sellosCambio(u));
+    }
+
+    // Registro de ejecuciones: cada uno registra sólo a su nombre; nadie lo modifica ni lo borra.
+    match /integracionesLog/{id} {
+      allow read: if permite(acceso(), 'configurar');
+      allow create: if crearLog(acceso());
+      allow update, delete: if false;
+    }
+    function crearLog(u) {
+      let d = request.resource.data;
+      return u.ok && soyYo(u, 'usuario') && sellosAlta(u)
+        && d.keys().hasOnly(['fecha', 'usuario', 'integracionId', 'integracion', 'tipo', 'evento', 'empresaId', 'ok', 'estado', 'detalle', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.get('detalle', '') is string && d.get('detalle', '').size() <= 300;
     }
 
     // ---- Empresas ----

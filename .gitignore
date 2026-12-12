@@ -1,6 +1,9 @@
 .firebase/
 node_modules/
 *.log
+herramientas/puente/config.json
+herramientas/puente/node_modules/
+herramientas/puente/emitidos/
 herramientas/sifen-puente/config.json
 herramientas/sifen-puente/node_modules/
 herramientas/sifen-puente/emitidos/
