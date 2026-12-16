@@ -112,6 +112,50 @@ async function llamarGemini(cfg, sistema, mensajes, { json }) {
   return texto;
 }
 
+
+// ---- Respaldo ante saturación ----
+// En el plan gratuito de Google gemini-3.5-flash suele responder "overloaded"/cupo excedido o quedarse colgado.
+// Se le dan 12 s; si falla, la consulta se repite con gemini-3.5-flash-lite (40 s máximo) y el modelo saturado
+// se saltea durante 10 minutos.
+export const MODELO_GEMINI_RAPIDO = "gemini-3.5-flash-lite";
+const ESPERA_PRINCIPAL_MS = 12000;
+const ESPERA_FINAL_MS = 40000;
+const PAUSA_SATURADO_MS = 10 * 60 * 1000;
+const saturadoHasta = new Map();
+const esSaturacion = (e) => /\b(429|503|500)\b|overloaded|RESOURCE_EXHAUSTED|UNAVAILABLE|quota|exceeded|timed? ?out|tard[oó]|abort/i.test(String(e?.message || e || ""));
+
+function conLimite(promesa, ms) {
+  let t;
+  const limite = new Promise((_, rej) => { t = setTimeout(() => rej(new Error("Gemini tardó demasiado en responder (timeout).")), ms); });
+  return Promise.race([promesa, limite]).finally(() => clearTimeout(t));
+}
+
+/** Llama a generateContent con el modelo pedido y, si está saturado o tarda, con flash-lite. Devuelve { r, modelo }. */
+async function generarConRespaldo(aiMod, ai, modelo, params, contenido) {
+  const nombres = [...new Set([modelo, MODELO_GEMINI_RAPIDO])];
+  const ahora = Date.now();
+  const lista = nombres.filter((n, i) => i === nombres.length - 1 || (saturadoHasta.get(n) || 0) < ahora);
+  let error;
+  for (const n of lista) {
+    const ultimo = n === nombres[nombres.length - 1];
+    const ms = ultimo ? ESPERA_FINAL_MS : ESPERA_PRINCIPAL_MS;
+    try {
+      const m = aiMod.getGenerativeModel(ai, { ...params, model: n }, { timeout: ms });
+      const r = await conLimite(m.generateContent(contenido), ms);
+      return { r, modelo: n };
+    } catch (e) {
+      error = e;
+      if (!esSaturacion(e)) throw e;
+      if (!ultimo) saturadoHasta.set(n, Date.now() + PAUSA_SATURADO_MS);
+      console.warn(`[Gemini] ${n} no respondió, se prueba el siguiente:`, e?.message || e);
+    }
+  }
+  throw error;
+}
+
+/** Modelo que respondió la última consulta por Firebase (el elegido o flash-lite si aquél estaba saturado). */
+export let ultimoModeloFirebase = null;
+
 // Gemini vía Firebase AI Logic: la clave de Gemini la guarda Firebase, no el navegador. Se usa una
 // instancia aparte de Firebase (SDK más nuevo) sólo para esto.
 let modIA = null;
@@ -126,28 +170,32 @@ async function llamarFirebaseAI(cfg, sistema, mensajes, { json }) {
   // App Check (exigido por AI Logic) en la misma instancia y versión del SDK que llama a Gemini.
   await asegurarAppCheck(FIREBASE_SDK_IA, modIA.app, recaptchaEnterpriseKey, { local: esHostLocal() });
   if (!modIA.ai) modIA.ai = modIA.aiMod.getAI(modIA.app, { backend: new modIA.aiMod.GoogleAIBackend() });
-  const modelo = modIA.aiMod.getGenerativeModel(modIA.ai, {
-    model: !cfg.modelo || /^gemini-[12][.-]/.test(cfg.modelo) ? "gemini-3.5-flash" : cfg.modelo, // 1.x/2.x retirados para proyectos nuevos
+  const nombreModelo = !cfg.modelo || /^gemini-[12][.-]/.test(cfg.modelo) ? MODELO_GEMINI_RAPIDO : cfg.modelo; // 1.x/2.x retirados para proyectos nuevos
+  const params = {
     ...(sistema ? { systemInstruction: sistema } : {}),
     generationConfig: { temperature: Number(cfg.temperatura) || 0, maxOutputTokens: Number(cfg.maxTokens) || 4096, ...(json ? { responseMimeType: "application/json" } : {}) },
-  });
+  };
   const contents = mensajes.map((m) => ({
     role: m.rol === "asistente" ? "model" : "user",
     parts: [...(m.archivos || []).map((a) => ({ inlineData: { mimeType: a.mime, data: a.base64 } })), { text: m.texto }],
   }));
   try {
-    const r = await modelo.generateContent({ contents });
+    const { r, modelo: usado } = await generarConRespaldo(modIA.aiMod, modIA.ai, nombreModelo, params, { contents });
+    ultimoModeloFirebase = usado;
     const texto = r.response.text();
     if (!texto) throw new Error("La IA no devolvió contenido.");
     return texto;
   } catch (e) {
     const msg = String(e?.message || e).replace(/https?:\/\/\S+/g, "");
     if (esErrorAppCheck(e)) throw new Error(e?.codigo === "app-check" ? msg : "Firebase rechazó el control App Check de este sitio: recargá la página; si sigue, revisá App Check en la consola de Firebase.");
-    if (/no longer available|is not found|not supported for generateContent|\[404/i.test(msg)) throw new Error("El modelo de Gemini elegido ya no está disponible: elegí gemini-3.5-flash en Configuración → Inteligencia artificial.");
+    if (/no longer available|is not found|not supported for generateContent|\[404/i.test(msg)) throw new Error("El modelo de Gemini elegido ya no está disponible: elegí gemini-3.5-flash-lite en Configuración → Inteligencia artificial.");
     if (/api-not-enabled|not been used|SERVICE_DISABLED|PERMISSION_DENIED|\[403/i.test(msg)) {
       throw new Error("Firebase AI Logic no está habilitado en este proyecto. Consola de Firebase → AI Logic → Comenzar → Gemini Developer API.");
     }
-    if (/quota|429|RESOURCE_EXHAUSTED/i.test(msg)) throw new Error("Se alcanzó el límite gratuito de Gemini por hoy. Probá más tarde.");
+    if (/timeout|tardó/i.test(msg)) throw new Error("Gemini tardó demasiado en responder. Probá de nuevo en un minuto.");
+    if (/overloaded|\[503|UNAVAILABLE/i.test(msg)) throw new Error("Google tiene saturado Gemini en este momento (también el modelo rápido). Probá de nuevo en un minuto.");
+    if (/quota|429|RESOURCE_EXHAUSTED|exceeded/i.test(msg)) throw new Error("Se alcanzó el cupo gratuito de Gemini por ahora (límite por minuto o por día del plan gratuito de Google). Probá en unos minutos.");
+    if (/Failed to fetch|NetworkError/i.test(msg)) throw new Error("No hay conexión con Gemini: revisá internet o si un bloqueador/antivirus bloquea firebasevertexai.googleapis.com.");
     throw new Error(`Gemini vía Firebase: ${msg}`);
   }
 }
