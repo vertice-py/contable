@@ -140,7 +140,7 @@ export const IA_PROVEEDORES = {
   firebase: {
     nombre: "Gemini vía Firebase (sin clave) · recomendado",
     api: "firebase",
-    modelos: ["gemini-3.5-flash", "gemini-3.5-flash-lite"],
+    modelos: ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
     endpoint: "",
     ayuda: "Usa Firebase AI Logic del propio proyecto: no hay clave que guardar ni que pueda filtrarse. Requiere habilitarlo una vez en la consola de Firebase (AI Logic → Comenzar → Gemini Developer API).",
     pdf: true,
@@ -239,7 +239,7 @@ export const IA_TAREAS = [
 ];
 
 export const IA_DEFECTO = {
-  perfiles: [{ id: "principal", nombre: "Principal", proveedor: "firebase", modelo: "gemini-3.5-flash", apiKey: "", endpoint: "", temperatura: 0.3, maxTokens: 4096 }],
+  perfiles: [{ id: "principal", nombre: "Principal", proveedor: "firebase", modelo: "gemini-3.5-flash-lite", apiKey: "", endpoint: "", temperatura: 0.3, maxTokens: 4096 }],
   tareas: { asistente: "principal", lectura: "principal", clasificar: "principal", control: "principal" },
   guardarEn: "navegador",
   instrucciones:
